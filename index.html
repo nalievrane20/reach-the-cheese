@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mouse Quest - Improved UI</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+body{margin:0;overflow:hidden;font-family:Arial}
+canvas{display:block}
+
+body{
+  margin:0;
+  overflow:hidden;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+/* HUD PANEL (modern glass UI) */
+.hud{
+  position:fixed;
+  top:16px;
+  left:16px;
+
+  width:260px;
+
+  padding:14px 16px;
+  color:white;
+
+  background: rgba(0,0,0,0.35);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+
+  border:1px solid rgba(255,255,255,0.15);
+  border-radius:14px;
+
+  box-shadow: 0 8px 25px rgba(0,0,0,0.35);
+
+  font-size:14px;
+  line-height:1.6;
+}
+
+/* Game title */
+.hud-title{
+  font-size:16px;
+  font-weight:700;
+  margin-bottom:8px;
+  color:#ffffff;
+  letter-spacing:0.5px;
+}
+
+/* stat rows */
+.stat{
+  display:flex;
+  justify-content:space-between;
+  margin:4px 0;
+  opacity:0.95;
+}
+
+/* hearts smoother */
+.hearts{
+  color:#ff4d6d;
+  letter-spacing:2px;
+}
+
+/* cheese highlight */
+.cheese{
+  color:#ffd166;
+}
+.start-screen{
+  position:fixed;
+  inset:0;
+  background: radial-gradient(circle at center, #1a1a1a, #000);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  z-index:999;
+}
+
+.start-box{
+  text-align:center;
+  color:white;
+  padding:30px 40px;
+  border-radius:16px;
+
+  background: rgba(255,255,255,0.06);
+  backdrop-filter: blur(12px);
+
+  border:1px solid rgba(255,255,255,0.15);
+  box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+}
+
+.start-box h1{
+  font-size:28px;
+  margin-bottom:10px;
+}
+
+.start-box p{
+  opacity:0.8;
+  margin-bottom:20px;
+}
+
+.start-box button{
+  padding:12px 24px;
+  font-size:14px;
+  border:none;
+  border-radius:10px;
+  cursor:pointer;
+
+  background:#2ecc71;
+  color:white;
+  font-weight:bold;
+
+  transition:0.2s;
+}
+
+.start-box button:hover{
+  transform:scale(1.05);
+  background:#27ae60;
+}
+canvas{
+  position:fixed;
+  top:0;
+  left:0;
+  z-index:0;
+}
+
+.start-screen{
+  z-index:10;
+}
+.level-popup{
+  position:fixed;
+  inset:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:rgba(0,0,0,0.6);
+  z-index:1000;
+}
+
+.popup-box{
+  padding:30px 50px;
+  border-radius:16px;
+  text-align:center;
+  color:white;
+
+  background:rgba(255,255,255,0.08);
+  backdrop-filter: blur(12px);
+
+  border:1px solid rgba(255,255,255,0.2);
+  box-shadow:0 10px 40px rgba(0,0,0,0.5);
+
+  animation: pop 0.3s ease-out;
+}
+
+@keyframes pop{
+  from{ transform:scale(0.6); opacity:0; }
+  to{ transform:scale(1); opacity:1; }
+}
+
+.hidden{
+  display:none;
+}
+
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="startScreen" class="start-screen">
+  <div class="start-box">
+    <h1>Mouse Quest</h1>
+    <p>Collect cheese, avoid spikes, reach the door!</p>
+    <button onclick="startGame()">▶ START GAME</button>
+  </div>
+</div>
+
+<div class="hud">
+  <div class="hud-title">Mouse Quest</div>
+
+  <div class="stat">
+    <span>Level</span>
+    <span id="levelUI">1</span>
+  </div>
+
+  <div class="stat">
+    <span>Time</span>
+    <span id="timeUI">0</span>
+  </div>
+
+  <div class="stat">
+    <span>Lives</span>
+    <span class="hearts" id="lifeUI">❤️❤️❤️</span>
+  </div>
+
+  <div class="stat">
+    <span>Goal</span>
+    <span class="cheese" id="goalUI">Find Cheese</span>
+  </div>
+</div>
+
+<div id="levelPopup" class="level-popup hidden">
+  <div class="popup-box">
+    <h1 id="popupText">Level 1 Complete!</h1>
+    <p>Get ready for the next challenge</p>
+  </div>
+</div>
+
+<div id="gameOverScreen" class="start-screen hidden">
+  <div class="start-box">
+    <h1>Game Over</h1>
+    <p>The cat got you!</p>
+    <button onclick="restartGame()">▶ TRY AGAIN</button>
+  </div>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+function resize(){canvas.width=innerWidth;canvas.height=innerHeight;}
+resize(); addEventListener("resize",resize);
+
+const keys={};
+onkeydown=e=>keys[e.code]=true;
+onkeyup=e=>keys[e.code]=false;
+
+let levelIndex=0, gameWon=false;
+let gameOver = false;
+let cats = [];
+let hitSound = new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+hitSound.volume = 0.6;
+
+
+const levels=[
+{time:60,start:{x:80,y:450},cheese:{x:1200,y:330},hole:{x:1450,y:520},
+plats:[{x:0,y:600,w:1600,h:50},{x:250,y:500,w:150,h:20},{x:500,y:430,w:150,h:20},{x:850,y:380,w:180,h:20},{x:1150,y:350,w:180,h:20}],cats:[
+  {x:500,y:550,w:50,h:35,min:500,max:900,dir:1}
+]},
+
+{time:55,start:{x:80,y:450},cheese:{x:1500,y:250},hole:{x:1750,y:520},
+plats:[{x:0,y:600,w:1900,h:50},{x:250,y:520,w:120,h:20},{x:500,y:460,w:120,h:20},{x:800,y:400,w:120,h:20},{x:1100,y:340,w:120,h:20},{x:1400,y:280,w:120,h:20}],
+moving:{x:620,y:300,w:140,h:20,min:620,max:950,dir:1}},
+{time:50,start:{x:80,y:450},cheese:{x:1850,y:420},hole:{x:2200,y:520},
+plats:[{x:0,y:600,w:2400,h:50},{x:300,y:520,w:180,h:20},{x:600,y:500,w:180,h:20},{x:900,y:470,w:180,h:20},{x:1200,y:440,w:180,h:20},{x:1500,y:440,w:180,h:20},{x:1800,y:440,w:180,h:20}],
+moving:{x:1000,y:380,w:180,h:20,min:1000,max:1400,dir:1}},
+{boss:true,time:90,start:{x:80,y:450},hole:{x:2000,y:520},
+plats:[{x:0,y:600,w:2600,h:50},{x:350,y:520,w:220,h:20},{x:700,y:500,w:220,h:20},{x:1050,y:470,w:220,h:20},{x:1400,y:500,w:220,h:20},{x:1750,y:520,w:220,h:20}],
+cheeses:[{x:550,y:480},{x:1200,y:430}],
+spikes:[{x:700,y:580,w:100,h:20},{x:1050,y:580,w:120,h:20},{x:1450,y:580,w:120,h:20}]}
+];
+
+const p={x:0,y:0,w:42,h:26,vx:0,vy:0,g:false};
+let timer=0,cheeseTaken=false,cheesesLeft=0,lives=3;
+let cloudOffset = 0;
+let doorOpen = false;
+let gameStarted = false;
+let levelTransitioning = false;
+let invincible = false;
+let invincibleTimer = 0;
+
+function loadLevel(i){
+ let L=levels[i];
+ p.x=L.start.x;p.y=L.start.y;p.vx=0;p.vy=0;
+ timer=L.time;cheeseTaken=false;
+ doorOpen = false;
+
+ cats = L.cats ? JSON.parse(JSON.stringify(L.cats)) : [];
+
+ if(L.boss){cheesesLeft=2;L.cheeses.forEach(c=>c.t=false);}
+}
+
+loadLevel(0);
+
+setInterval(()=>{if(!gameWon){timer--;if(timer<=0)loadLevel(levelIndex);}},1000);
+
+function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+
+function loseLife(){
+
+ if(invincible) return; // prevent instant double hit
+
+ lives--;
+
+ // 🔊 sound effect
+ hitSound.currentTime = 0;
+ hitSound.play();
+
+ if(lives<=0){
+   gameOver = true;
+   return;
+ }
+
+ // 🧠 respawn
+ let L=levels[levelIndex];
+ p.x=L.start.x;
+ p.y=L.start.y;
+
+ // 💡 invincibility mode (3 seconds)
+ invincible = true;
+ invincibleTimer = 180; // 60fps * 3 sec
+}
+
+function update(){
+if(gameWon || gameOver || !gameStarted || levelTransitioning) return;
+ let L=levels[levelIndex];
+
+ if(keys.ArrowLeft||keys.KeyA)p.vx-=0.8;
+ if(keys.ArrowRight||keys.KeyD)p.vx+=0.8;
+ p.vx*=0.85;
+ p.vx=Math.max(-7,Math.min(7,p.vx));
+
+ if((keys.Space||keys.ArrowUp)&&p.g){p.vy=-13;p.g=false;}
+
+ p.vy+=0.65;
+ p.x+=p.vx;p.y+=p.vy;
+
+ p.g=false;
+ let plats=[...L.plats];
+
+if (L.moving) {
+  let m = L.moving;
+
+  if (!m._x) m._x = m.x;
+
+  m._x += 2 * m.dir;
+  if (m._x < m.min || m._x > m.max) m.dir *= -1;
+
+  plats.push({
+    x: m._x,
+    y: m.y,
+    w: m.w,
+    h: m.h
+  });
+}
+// CAT UPDATE (CORRECT PLACE)
+for(let c of cats){
+  c.x += 2 * c.dir;
+
+  if(c.x < c.min || c.x > c.max){
+    c.dir *= -1;
+  }
+
+  // collision with player
+  if(hit(p,{x:c.x,y:c.y,w:c.w,h:c.h})){
+    loseLife();
+  }
+}
+
+ for(let pl of plats){
+   if(p.x+p.w>pl.x&&p.x<pl.x+pl.w&&p.y+p.h>pl.y&&p.y+p.h<pl.y+25&&p.vy>=0){
+     p.y=pl.y-p.h;p.vy=0;p.g=true;
+   }
+ }
+ if(invincible){
+  invincibleTimer--;
+
+  // end invincibility
+  if(invincibleTimer <= 0){
+    invincible = false;
+  }
+}
+
+ if(L.boss){
+   for(let s of L.spikes){
+     if(hit(p,{x:s.x,y:s.y,w:s.w,h:s.h})) loseLife();
+   }
+
+   for(let c of L.cheeses){
+     if(!c.t&&hit(p,{x:c.x,y:c.y,w:35,h:28})){c.t=true;cheesesLeft--;}
+   }
+
+   if(cheesesLeft===0&&hit(p,{x:L.hole.x,y:L.hole.y,w:60,h:80})) gameWon=true;
+ }else{
+   if(!cheeseTaken && hit(p,{x:L.cheese.x,y:L.cheese.y,w:35,h:28})){
+    cheeseTaken = true;
+    doorOpen = true;
+    }
+
+if(cheeseTaken && hit(p,{x:L.hole.x,y:L.hole.y,w:60,h:80})){
+
+  levelIndex++;
+
+  if(levelIndex >= levels.length){
+    gameWon = true;
+  } else {
+    showLevelPopup(levelIndex);
+  }
+}
+ }
+
+ if(p.y>1000)loseLife();
+}
+
+function cloud(x,y){
+
+ ctx.fillStyle="rgba(255,255,255,.8)";
+ ctx.beginPath();
+ ctx.arc(x,y,25,0,Math.PI * 2);
+ ctx.arc(x+20,y-10,25,0,Math.PI * 2);
+ ctx.arc(x+45,y,25,0,Math.PI * 2);
+ ctx.fill();
+}
+
+
+function drawMouse(x,y){
+
+    if(invincible && Math.floor(Date.now()/100) % 2 === 0){
+  return; // skip drawing every other frame = blinking effect
+}
+
+ ctx.fillStyle="gray";
+
+ ctx.beginPath();
+ ctx.ellipse(x+20,y+14,20,12,0,0,Math.PI * 2);
+ ctx.fill();
+
+ // ears
+ ctx.beginPath();
+ ctx.arc(x+10,y+6,5,0,Math.PI * 2);
+ ctx.arc(x+26,y+6,5,0,Math.PI * 2);
+ ctx.fill();
+
+ // eyes
+ ctx.fillStyle="black";
+ ctx.beginPath();
+ ctx.arc(x+15,y+12,2,0,Math.PI * 2);
+ ctx.arc(x+22,y+12,2,0,Math.PI * 2);
+ ctx.fill();
+
+ // nose
+ ctx.fillStyle="pink";
+ ctx.beginPath();
+ ctx.arc(x+28,y+16,3,0,Math.PI * 2);
+ ctx.fill();
+
+ // tail
+ ctx.strokeStyle="pink";
+ ctx.beginPath();
+ ctx.moveTo(x+40,y+14);
+ ctx.quadraticCurveTo(x+60,y,x+70,y+20);
+ ctx.stroke();
+}
+
+function drawCheese(x,y){
+
+  // base cheese color (front face)
+  ctx.fillStyle = "#f4c430";
+
+  // front face (main triangle)
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x+40, y+10);
+  ctx.lineTo(x+10, y+30);
+  ctx.closePath();
+  ctx.fill();
+
+  // right side (gives 3D depth)
+  ctx.fillStyle = "#d4a017";
+
+  ctx.beginPath();
+  ctx.moveTo(x+40, y+10);
+  ctx.lineTo(x+10, y+30);
+  ctx.lineTo(x+25, y+35);
+  ctx.lineTo(x+50, y+15);
+  ctx.closePath();
+  ctx.fill();
+
+  // top side (slightly lighter)
+  ctx.fillStyle = "#ffd84d";
+
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x+40, y+10);
+  ctx.lineTo(x+50, y+15);
+  ctx.lineTo(x+15, y+5);
+  ctx.closePath();
+  ctx.fill();
+
+  // cheese holes (on front face)
+  ctx.fillStyle = "#c99200";
+
+  ctx.beginPath();
+  ctx.arc(x+18, y+15, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(x+28, y+22, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(x+12, y+22, 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+    function draw(){
+
+  if(!gameStarted){
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    requestAnimationFrame(draw);
+    return;
+  }
+
+ update();
+
+ cloudOffset += 0.2;
+
+if(cloudOffset > 3000){
+    cloudOffset = 0;
+}
+
+ const sky=ctx.createLinearGradient(0,0,0,canvas.height);
+ sky.addColorStop(0,"#6ec6ff");
+ sky.addColorStop(1,"#dff6ff");
+ ctx.fillStyle=sky;
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ let L=levels[levelIndex];
+ let world=L.boss?2600:(L.hole.x+300);
+ let cam=Math.max(0,Math.min(p.x-canvas.width/2,world-canvas.width));
+
+cloud((200 + cloudOffset) % 3200 - cam*0.2,100);
+cloud((600 + cloudOffset) % 3200 - cam*0.2,150);
+cloud((1000 + cloudOffset) % 3200 - cam*0.2,90);
+cloud((1500 + cloudOffset) % 3200 - cam*0.2,120);
+cloud((2200 + cloudOffset) % 3200 - cam*0.2,80);
+
+ ctx.save();
+ ctx.translate(-cam,0);
+
+ ctx.fillStyle="#6b4423";
+[...L.plats,...(L.moving?[L.moving]:[])].forEach(pl=>{
+
+  // soil (bottom part)
+  ctx.fillStyle = "#7a4a1f";
+  ctx.fillRect(pl.x, pl.y+10, pl.w, pl.h-10);
+
+  // darker soil layer (depth)
+  ctx.fillStyle = "#5a3416";
+  ctx.fillRect(pl.x, pl.y+18, pl.w, pl.h-18);
+
+  // grass top
+  ctx.fillStyle = "#2ecc71";
+  ctx.fillRect(pl.x, pl.y, pl.w, 10);
+
+  // grass highlight strip
+  ctx.fillStyle = "#27ae60";
+  ctx.fillRect(pl.x, pl.y, pl.w, 3);
+});
+
+ if(L.boss){
+   ctx.fillStyle="red";
+   L.spikes.forEach(s=>ctx.fillRect(s.x,s.y,s.w,s.h));
+   L.cheeses.forEach(c=>{if(!c.t)drawCheese(c.x,c.y);});
+ }else if(!cheeseTaken){
+   drawCheese(L.cheese.x,L.cheese.y);
+ }
+
+ ctx.fillStyle="black";
+drawMouseDoor(L.hole.x, L.hole.y, doorOpen);
+
+for(let c of cats){
+  drawCat(c.x,c.y);
+}
+ drawMouse(p.x,p.y);
+
+ ctx.restore();
+
+ if(gameWon){
+   ctx.fillStyle="rgba(0,0,0,.8)";
+   ctx.fillRect(0,0,canvas.width,canvas.height);
+
+   ctx.fillStyle="gold";
+   ctx.font="70px Arial";
+   ctx.fillText("🏆 YOU WIN 🏆",canvas.width/2-220,canvas.height/2);
+
+   ctx.font="30px Arial";
+   ctx.fillText("You beat all 4 levels!",canvas.width/2-140,canvas.height/2+60);
+ }
+
+if(gameOver){
+  document.getElementById("gameOverScreen").classList.remove("hidden");
+  return;
+}
+
+document.getElementById("levelUI").textContent = levelIndex + 1;
+document.getElementById("timeUI").textContent = timer;
+document.getElementById("lifeUI").textContent = "❤️".repeat(lives);
+
+if(levelIndex < 3){
+  document.getElementById("goalUI").textContent =
+    cheeseTaken ? "Go to Door" : "Find Cheese";
+} else {
+  document.getElementById("goalUI").textContent =
+    cheesesLeft + " Cheese Left";
+}
+
+ requestAnimationFrame(draw);
+}
+
+function drawMouseDoor(x,y,open){
+
+  const w = 70;
+  const h = 90;
+  const r = 35; // arch radius
+
+  ctx.save();
+
+  // ===== OUTER ARCH FRAME =====
+  ctx.fillStyle = "#3e2412";
+  ctx.beginPath();
+  ctx.moveTo(x, y+h);
+  ctx.lineTo(x, y+r);
+  ctx.quadraticCurveTo(x+w/2, y-r, x+w, y+r);
+  ctx.lineTo(x+w, y+h);
+  ctx.closePath();
+  ctx.fill();
+
+  // ===== INNER DOOR =====
+  ctx.fillStyle = "#8b5a2b";
+  ctx.beginPath();
+  ctx.moveTo(x+6, y+h);
+  ctx.lineTo(x+6, y+r+6);
+  ctx.quadraticCurveTo(x+w/2, y-r+6, x+w-6, y+r+6);
+  ctx.lineTo(x+w-6, y+h);
+  ctx.closePath();
+  ctx.fill();
+
+  // ===== WOOD LINES =====
+  ctx.strokeStyle = "#5a3416";
+  ctx.lineWidth = 2;
+
+  for(let i=0;i<4;i++){
+    let lx = x + 15 + i*12;
+    ctx.beginPath();
+    ctx.moveTo(lx, y+r+10);
+    ctx.lineTo(lx-3, y+h-10);
+    ctx.stroke();
+  }
+
+  // ===== ROUND WINDOW =====
+  ctx.fillStyle = "#2c1a0e";
+  ctx.beginPath();
+  ctx.arc(x+w/2, y+25, 12, 0, Math.PI*2);
+  ctx.fill();
+
+  // window cross
+  ctx.strokeStyle = "#8b5a2b";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x+w/2-12, y+25);
+  ctx.lineTo(x+w/2+12, y+25);
+  ctx.moveTo(x+w/2, y+13);
+  ctx.lineTo(x+w/2, y+37);
+  ctx.stroke();
+
+  // ===== DOOR KNOB =====
+  ctx.fillStyle = "#caa472";
+  ctx.beginPath();
+  ctx.arc(x+w-18, y+55, 3, 0, Math.PI*2);
+  ctx.fill();
+
+  // ===== OPEN STATE =====
+if(open){
+
+  // pure black tunnel (inside door)
+  ctx.fillStyle = "#000000";
+
+  ctx.beginPath();
+  ctx.moveTo(x+10, y+h);
+  ctx.lineTo(x+10, y+r+10);
+  ctx.quadraticCurveTo(x+w/2, y-r+10, x+w-10, y+r+10);
+  ctx.lineTo(x+w-10, y+h);
+  ctx.closePath();
+  ctx.fill();
+
+
+    // glow hint
+    ctx.fillStyle = "rgba(255,255,200,0.15)";
+    ctx.fillRect(x+10, y+10, w-20, h-20);
+  }
+
+  ctx.restore();
+}
+function showLevelPopup(nextLevel){
+  const popup = document.getElementById("levelPopup");
+  const text = document.getElementById("popupText");
+
+  popup.classList.remove("hidden");
+  text.textContent = `Level ${nextLevel} Complete!`;
+
+  levelTransitioning = true;
+
+  setTimeout(() => {
+    popup.classList.add("hidden");
+    levelTransitioning = false;
+
+    if(levelIndex < levels.length){
+      loadLevel(levelIndex);
+    }
+  }, 2000);
+}
+function drawCat(x,y){
+  ctx.fillStyle="#ff914d";
+
+  // body
+  ctx.beginPath();
+  ctx.ellipse(x+25,y+18,22,14,0,0,Math.PI*2);
+  ctx.fill();
+
+  // head
+  ctx.beginPath();
+  ctx.arc(x+10,y+10,10,0,Math.PI*2);
+  ctx.fill();
+
+  // ears
+  ctx.beginPath();
+  ctx.moveTo(x+5,y+5);
+  ctx.lineTo(x+8,y-2);
+  ctx.lineTo(x+12,y+6);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(x+15,y+5);
+  ctx.lineTo(x+18,y-2);
+  ctx.lineTo(x+22,y+6);
+  ctx.fill();
+
+  // eyes
+  ctx.fillStyle="black";
+  ctx.beginPath();
+  ctx.arc(x+8,y+10,2,0,Math.PI*2);
+  ctx.arc(x+13,y+10,2,0,Math.PI*2);
+  ctx.fill();
+
+  // tail
+  ctx.strokeStyle="#ff914d";
+  ctx.beginPath();
+  ctx.moveTo(x+45,y+15);
+  ctx.quadraticCurveTo(x+60,y,x+65,y+20);
+  ctx.stroke();
+}
+function restartGame(){
+
+  // reset game state
+  gameOver = false;
+  gameWon = false;
+
+  levelIndex = 0;
+  lives = 3;
+
+
+  // reset level
+  loadLevel(0);
+
+  // hide game over screen
+  document.getElementById("gameOverScreen").classList.add("hidden");
+
+  // reset player
+  const L = levels[0];
+  p.x = L.start.x;
+  p.y = L.start.y;
+  p.vx = 0;
+  p.vy = 0;
+
+  // restart loop (VERY IMPORTANT)
+  requestAnimationFrame(draw);
+}
+function startGame(){
+  gameStarted = true;
+  document.getElementById("startScreen").style.display = "none";
+
+  requestAnimationFrame(draw); // ensures game starts rendering
+}
+addEventListener("keydown", (e) => {
+
+  // start game
+  if (!gameStarted && e.code === "Enter") {
+    startGame();
+  }
+
+  // restart game
+  if (gameOver && e.code === "Enter") {
+    restartGame();
+  }
+
+});
+</script>
+</body>
+</html>
